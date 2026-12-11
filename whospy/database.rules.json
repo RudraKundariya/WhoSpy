@@ -1,0 +1,55 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && ((!data.exists() && newData.child('host').val() === auth.uid) || data.child('host').val() === auth.uid)"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+            "name": {
+              ".write": "auth != null && auth.uid === $uid && (data.exists() || root.child('rooms').child($code).child('meta/status').val() === 'lobby')",
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+            }
+          }
+        },
+        "secrets": {
+          ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+          "$uid": { ".read": "auth != null && auth.uid === $uid" }
+        },
+        "host": {
+          ".read": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid"
+        },
+        "votes": {
+          ".read": "auth != null",
+          "$key": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta/voteKey').val() === $key && root.child('rooms').child($code).child('players').child($uid).child('alive').val() === true",
+              ".validate": "newData.isString()"
+            }
+          }
+        },
+        "clues": {
+          ".read": "auth != null",
+          "$key": {
+            "$uid": {
+              ".write": "auth != null && !data.exists() && (auth.uid === $uid || root.child('rooms').child($code).child('meta/host').val() === auth.uid) && root.child('rooms').child($code).child('meta/voteKey').val() === $key && root.child('rooms').child($code).child('players').child($uid).child('alive').val() === true",
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            }
+          }
+        },
+        "guess": {
+          ".read": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta/guesser').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          }
+        }
+      }
+    }
+  }
+}
