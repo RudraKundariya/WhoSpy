@@ -60,3 +60,9 @@ input{width:100%;min-width:0;background:rgba(8,10,40,.6);border-color:var(--line
 @keyframes flip{0%,70%{transform:rotate(0)}100%{transform:rotate(180deg)}}
 @keyframes fall{0%{opacity:1}100%{opacity:1;transform:translateY(105vh) rotate(600deg)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#qr{padding:12px}#qr img{display:block;width:200px;height:200px;image-rendering:pixelated}#qr canvas{display:none!important}
+.next{border-color:#ffc93c;background:rgba(255,201,60,.16);animation:pop .5s both}
+.flash::after{content:"";position:fixed;inset:0;pointer-events:none;background:#ffc93c;opacity:0;z-index:9;animation:flash 1s}
+@keyframes flash{0%{opacity:.65}25%{opacity:0}50%{opacity:.65}100%{opacity:0}}
+.pl small{color:#ff8a9b}

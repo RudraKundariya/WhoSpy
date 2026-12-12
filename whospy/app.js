@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, get, set, update, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./config.js";
 import { BANK } from "./words.js";
 import { hat, spy, hourglass, trophy, face } from "./art.js";
@@ -17,12 +17,41 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 const points = { "Civilian": 2, "Undercover": 10, "Mr. White": 6 };
 
 let db, uid, code = null, stops = [], error = "", showWord = false, resolving = "";
+let hostStops = [], off = 0, manage = false, oldOpen = false, alerted = "", audio = null, busy = false, rejoining = false, claiming = false;
 let R = {}; // live copy of the room
 
 const path = p => ref(db, `rooms/${code}/${p}`);
 const isHost = () => R.meta?.host === uid;
 const players = () => Object.entries(R.players || {}).filter(([, p]) => p.name).map(([id, p]) => ({ id, ...p }));
 const nameOf = id => R.players?.[id]?.name || "Someone";
+const GRACE = 120000; // a disconnected player is removed after 2 minutes
+const now = () => Date.now() + off;
+const saveRoom = c => local.set("oww-room", { c, t: Date.now() });
+const forgetRoom = () => { try { localStorage.removeItem("oww-room"); } catch {} };
+const loadRoom = () => { const r = local.get("oww-room", null); return r && r.c && Date.now() - r.t < 6 * 3600e3 ? r.c : null; };
+
+// Turn alert: vibrate, flash and beep. iPhones can't vibrate, so they get the flash and sound.
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback"; // sound plays even in silent mode on recent iOS
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+  } catch {}
+}
+function turnAlert() {
+  try { navigator.vibrate?.([350, 120, 350]); } catch {}
+  document.body.classList.add("flash");
+  setTimeout(() => document.body.classList.remove("flash"), 1000);
+  try {
+    [0, 0.22].forEach(t => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.25;
+      o.connect(g); g.connect(audio.destination);
+      o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.15);
+    });
+  } catch {}
+}
+document.addEventListener("pointerdown", unlockAudio, { passive: true });
 
 const colors = ["#ff2d46", "#ffc93c", "#2f9bff", "#8b5cf6", "#34d399", "#f472b6"];
 const confetti = () => `<div class="confetti" aria-hidden="true">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${(i % 10) / 8}s"></i>`).join("")}</div>`;
@@ -86,7 +115,7 @@ async function create() {
     code = Array.from({ length: 5 }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
     if (!(await get(path("meta"))).exists()) break;
   }
-  await set(path("meta"), { host: uid, status: "lobby", game: 0 });
+  await set(path("meta"), { host: uid, owner: uid, status: "lobby", game: 0 });
   await set(path("players/" + uid + "/name"), name);
   enter(code);
 }
@@ -98,6 +127,7 @@ async function join(c) {
   const all = (await get(path("players"))).val() || {};
   const fail = m => { code = null; error = m; render(); };
   if (!meta) return fail("No room has that code.");
+  if ((await get(path("kicked/" + uid))).exists()) return fail("The host removed you from this room.");
   if (!all[uid]) {
     if (meta.status !== "lobby") return fail("That game has already started. Join when it ends.");
     if (Object.keys(all).length >= 16) return fail("That room is full.");
@@ -109,22 +139,131 @@ async function join(c) {
 function enter(c) {
   leaveListeners(); code = c; R = {};
   history.replaceState(null, "", "?room=" + c);
-  local.set("oww-room", c);
-  const listen = (key, p) => stops.push(onValue(path(p), s => { if (key === "meta" && s.val()?.game !== R.meta?.game) showWord = false; R[key] = s.val(); render(); hostWork(); }, x => console.error(p, x)));
-  listen("meta", "meta"); listen("players", "players"); listen("votes", "votes"); listen("clues", "clues"); listen("secret", "secrets/" + uid);
-  let hostOn = false;
+  saveRoom(c);
+  const listen = (key, p, list = stops) => list.push(onValue(path(p), s => {
+    const v = s.val();
+    if (key === "meta") {
+      if (!v) return goHome("The room was closed.");
+      if (v.game !== R.meta?.game) { showWord = false; saveRoom(c); }
+    }
+    R[key] = v;
+    if (key === "kicked" && v?.[uid]) return goHome("The host removed you from this room.");
+    render(); hostWork();
+    if (key === "presence" || key === "players" || key === "meta") tick();
+  }, x => console.error(p, x)));
+  ["meta", "players", "votes", "clues", "presence", "kicked"].forEach(k => listen(k, k));
+  listen("secret", "secrets/" + uid);
+  stops.push(onValue(ref(db, ".info/serverTimeOffset"), s => { off = s.val() || 0; }));
+  stops.push(onValue(ref(db, ".info/connected"), async s => {
+    if (!s.val() || !code) return;
+    const pr = path("presence/" + uid);
+    try { await onDisconnect(pr).set(serverTimestamp()); await set(pr, true); } catch (x) { console.error(x); }
+  }));
+  // only the leader listens to the secret game data
   stops.push(onValue(path("meta/host"), s => {
-    if (s.val() === uid && !hostOn) { hostOn = true; listen("host", "host"); listen("guess", "guess"); }
+    const mine = s.val() === uid;
+    if (mine && !hostStops.length) ["host", "guess", "leave"].forEach(k => listen(k, k, hostStops));
+    if (!mine && hostStops.length) { hostStops.forEach(f => f()); hostStops = []; R.host = R.guess = R.leave = null; }
   }));
 }
-function leaveListeners() { stops.forEach(s => s()); stops = []; }
-async function leave() {
-  if (R.meta?.status === "lobby" && !isHost()) await remove(path("players/" + uid + "/name"));
-  leaveListeners(); code = null; R = {};
-  local.set("oww-room", null);
+function leaveListeners() { stops.forEach(s => s()); hostStops.forEach(s => s()); stops = []; hostStops = []; }
+
+// Back to the home screen and forget this room on this phone
+function goHome(msg = "") {
+  const c = code;
+  if (c) { try { const pr = ref(db, `rooms/${c}/presence/${uid}`); onDisconnect(pr).cancel(); remove(pr); } catch {} }
+  leaveListeners(); code = null; R = {}; clock = null; showWord = false; manage = oldOpen = false;
+  forgetRoom();
   history.replaceState(null, "", location.pathname);
-  view = "join";
+  view = "land"; error = msg;
   home();
+}
+async function leave() {
+  const c = code, st = R.meta?.status, wasHost = isHost(), next = successor();
+  leaveListeners();
+  const rp = p => ref(db, `rooms/${c}/${p}`);
+  try {
+    if (wasHost) {
+      if (next) await update(ref(db, "rooms/" + c), { "meta/host": next, "meta/owner": next });
+      else { await remove(ref(db, "rooms/" + c)); return goHome(""); }
+    }
+    if (st === "play" || st === "guess") await set(rp("leave/" + uid), true);
+    else await remove(rp(`players/${uid}/name`));
+  } catch (x) { console.error(x); }
+  code = c; goHome("");
+}
+async function closeroom() {
+  if (!confirm("Close this room for everyone?")) return;
+  const c = code; leaveListeners();
+  await remove(ref(db, "rooms/" + c));
+  code = c; goHome("You closed the room.");
+}
+async function kick(id) {
+  if (!confirm(`Remove ${nameOf(id)} from the room? They won't be able to rejoin.`)) return;
+  await update(ref(db, "rooms/" + code), { [`kicked/${id}`]: true });
+  await dropPlayer(id, true);
+}
+const toLobby = () => {
+  const c = { "meta/status": "lobby", "meta/voteKey": null, "meta/guesser": null };
+  players().filter(p => p.gone || (p.left && R.presence?.[p.id] !== true)).forEach(p => c[`players/${p.id}`] = null);
+  return update(ref(db, "rooms/" + code), c);
+};
+const toggleOld = () => { oldOpen = !oldOpen; render(); };
+const toggleManage = () => { manage = !manage; render(); };
+const alerts = () => { prefs.alerts = prefs.alerts === false; savePrefs(); unlockAudio(); render(); };
+
+// Players who were removed while away walk back in
+async function checkRejoin() {
+  if (rejoining || !("players" in R) || R.meta?.status !== "lobby" || R.players?.[uid]?.name || R.kicked?.[uid]) return;
+  rejoining = true;
+  try { await set(path("players/" + uid + "/name"), prefs.name || "Player"); } catch (x) { console.error(x); } finally { rejoining = false; }
+}
+function successor() {
+  return Object.keys(R.players || {}).filter(id => id !== uid && R.presence?.[id] === true && R.players[id].name && !R.players[id].gone).sort()[0] || "";
+}
+// If the leader is gone for 2 minutes the next player leads. The original leader takes over again on return.
+async function claimHost() {
+  if (claiming || !R.meta || isHost() || !R.presence || R.presence[uid] !== true) return;
+  const h = R.meta.host, pr = R.presence[h];
+  let mine = false;
+  if (R.meta.owner === uid) mine = true;
+  else if (typeof pr === "number" && now() - pr > GRACE) {
+    const first = Object.keys(R.players || {}).filter(id => R.presence[id] === true && R.players[id].name && !R.players[id].gone).sort()[0];
+    mine = first === uid;
+  }
+  if (!mine) return;
+  claiming = true;
+  try { await set(path("meta/host"), uid); } catch (x) { console.error(x); } finally { claiming = false; }
+}
+async function hostPresence() {
+  if (busy || !isHost() || !R.players) return;
+  busy = true;
+  try {
+    const st = R.meta.status;
+    for (const id of Object.keys(R.leave || {})) if (R.players[id] && !R.players[id].gone) await dropPlayer(id, true);
+    for (const p of players()) {
+      const pr = R.presence?.[p.id];
+      if (p.id !== uid && typeof pr === "number" && now() - pr > GRACE) await dropPlayer(p.id, false);
+      else if (pr === true && p.left && !p.gone && !p.role && !p.alive && (st === "play" || st === "guess"))
+        await update(ref(db, "rooms/" + code), { [`players/${p.id}/alive`]: true, [`players/${p.id}/left`]: null });
+    }
+  } catch (x) { console.error(x); } finally { busy = false; }
+}
+function tick() { if (code && R.meta) { checkRejoin(); hostPresence(); claimHost(); } }
+setInterval(tick, 3000);
+async function dropPlayer(id, gone) {
+  const st = R.meta.status, p = R.players?.[id];
+  if (!p) return;
+  const all = ref(db, "rooms/" + code);
+  if (st === "lobby") return update(all, { [`players/${id}`]: null, [`presence/${id}`]: null, [`leave/${id}`]: null });
+  if (st === "end") return gone ? update(all, { [`players/${id}/gone`]: true }) : undefined;
+  if (!R.host?.roles) return;
+  if (!p.alive) return gone && !p.gone ? update(all, { [`players/${id}/gone`]: true }) : undefined;
+  const alive = players().filter(x => x.alive && x.id !== id).map(x => x.id);
+  await update(all, { [`players/${id}/alive`]: false, [`players/${id}/left`]: true, [`players/${id}/gone`]: gone || null, "meta/note": `${p.name} left the game.` });
+  if (st === "guess" && R.meta.guesser === id) return afterGuess("");
+  const v = verdict(alive);
+  if (v) await finish(...v);
 }
 
 /* ---------- screens ---------- */
@@ -151,12 +290,12 @@ function lobby() {
   show(`${bar(`<button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby">
   <section class="panel"><small>Lobby code</small><button class="codebox" data-a="copy" aria-label="Copy invite link"><span class="code">${code}</span><span>Copy link</span></button>
   <a class="btn green" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Invite on WhatsApp</a><div id="qr"></div>
-  <b>Players (${list.length})</b><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}</span>${p.id === R.meta.host ? `<span title="Host">👑</span>` : ""}</div>`).join("")}</div></section>
-  <div class="stack"><div class="waiting">${hourglass}<h2>${list.length < 3 ? "Waiting for more players…" : "Game will start soon…"}</h2></div>
+  <b>Players (${list.length})</b><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}${R.presence?.[p.id] === true || p.id === uid ? "" : " <small>offline</small>"}</span>${p.id === R.meta.host ? `<span title="Leader">👑</span>` : ""}${isHost() && p.id !== uid ? `<button class="ghost small" data-a="kick" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ""}</div>`).join("")}</div></section>
+  <div class="stack"><div class="waiting">${hourglass}<h2>${list.length < 3 ? "Waiting for more players…" : "Game will start soon…"}</h2><button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
   ${isHost() ? `<button class="red" data-a="start" ${list.length < 3 ? "disabled" : ""}>${list.length < 3 ? "Need at least 3 players" : "▶ Start game"}</button>
   <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
   <section class="panel"><b>Word packs</b><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
-  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section>` : ""}</div></div>`, {
+  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section><button class="ghost small" data-a="closeroom">Close room</button>` : ""}</div></div>`, {
     copy: async () => { try { await navigator.clipboard.writeText(link); error = "Link copied."; } catch { error = link; } render(); },
     less: k => { if (prefs[k] > 0 && prefs.under + prefs.white > 1) prefs[k]--; savePrefs(); render(); },
     more: k => {
@@ -173,9 +312,9 @@ function lobby() {
       else { prefs.custom.push(a + "|" + b); savePrefs(); document.getElementById("w1").value = document.getElementById("w2").value = ""; }
       render();
     },
-    start, leave
+    start, leave, kick, alerts, closeroom
   }, "lobby");
-  if (window.QRCode) new window.QRCode(document.getElementById("qr"), { text: link, width: 120, height: 120 });
+  if (window.QRCode) new window.QRCode(document.getElementById("qr"), { text: link, width: 512, height: 512, correctLevel: window.QRCode.CorrectLevel.M });
 }
 
 function wordCard() {
@@ -215,6 +354,10 @@ function playScreen() {
   const votes = R.votes?.[m.voteKey] || {}, clues = R.clues?.[m.voteKey] || {};
   const alive = players().filter(p => p.alive);
   const turn = turnOf();
+  const queue = (m.order || []).filter(id => R.players[id]?.alive && !clues[id]);
+  const nextBanner = m.status === "play" && queue[0] !== uid && queue[1] === uid
+    ? `<section class="panel mid next"><h2>You're next!</h2><p>${esc(nameOf(queue[0]))} is giving a clue. Start thinking of yours.</p></section>` : "";
+  if (m.status === "play" && queue[0] === uid && alerted !== m.voteKey) { alerted = m.voteKey; if (prefs.alerts !== false) turnAlert(); }
   if (pickKey !== m.voteKey) { pickKey = m.voteKey; pick = ""; }
   if (m.status === "play") setClock(m.voteKey + (turn || "vote"), turn ? "clue" : "vote");
   else clock = null;
@@ -243,9 +386,9 @@ function playScreen() {
   }
   const fresh = m.note && m.voteKey + m.note !== lastNote;
   lastNote = m.voteKey + m.note;
-  show(`${bar(`<span class="pill">Round ${m.round}</span>${clock ? `<span class="pill">⏱ <span id="timer">${mmss(timeLeft())}</span></span>` : ""}`)}
-  ${m.note ? `<div class="note${fresh ? " pop" : ""}" role="status">${esc(m.note)}</div>` : ""}${wordCard()}${action}
-  ${isHost() ? `<button class="ghost small" data-a="abort">End this game</button>` : ""}`, {
+  show(`${bar(`<span class="pill">Round ${m.round}</span>${clock ? `<span class="pill">⏱ <span id="timer">${mmss(timeLeft())}</span></span>` : ""}<button class="red small" data-a="leave">Leave</button>`)}
+  ${m.note ? `<div class="note${fresh ? " pop" : ""}" role="status">${esc(m.note)}</div>` : ""}${wordCard()}${nextBanner}${action}${roundsPanel(m.round - 1, "Clues from earlier rounds")}
+  ${isHost() ? `${managePanel()}<button class="ghost small" data-a="abort">End this game</button><button class="ghost small" data-a="closeroom">Close room</button>` : ""}`, {
     word: () => { showWord = !showWord; app.querySelector(".card").classList.toggle("flipped", showWord); },
     send: async () => {
       const text = val("clue"), word = R.secret?.word;
@@ -260,8 +403,24 @@ function playScreen() {
     close: () => resolveVotes(),
     guess: async () => { if (val("guess")) { await set(path("guess/" + uid), val("guess")); error = "Guess sent."; render(); } },
     noguess: () => afterGuess(""),
-    abort: () => update(ref(db, "rooms/" + code), { "meta/status": "lobby", "meta/voteKey": null, "meta/guesser": null })
+    abort: toLobby, old: toggleOld, kick, manage: toggleManage, closeroom,
+    leave: () => confirm("Leave this game?") ? leave() : undefined
   }, "play" + m.game);
+}
+
+function managePanel() {
+  const others = players().filter(p => p.id !== uid && !p.gone);
+  return `<button class="ghost small" data-a="manage" aria-pressed="${manage}">Manage players</button>` + (manage ? `<section class="panel">${others.map(p => `<div class="pl">${face(p.name, 34)}<span>${esc(p.name)}${R.presence?.[p.id] === true ? "" : " <small>offline</small>"}</span><button class="ghost small" data-a="kick" data-v="${p.id}">Remove</button></div>`).join("") || `<p class="m">No other players.</p>`}</section>` : "");
+}
+// Clues from earlier rounds of this game
+function roundsPanel(last, label) {
+  const m = R.meta, rounds = [];
+  for (let r = 1; r <= last; r++) {
+    const c = R.clues?.[`g${m.game}r${r}`];
+    if (c) rounds.push([r, (m.orders?.[`r${r}`] || Object.keys(c)).filter(id => c[id]).map(id => [id, c[id]])]);
+  }
+  if (!rounds.length) return "";
+  return `<button class="ghost small" data-a="old" aria-pressed="${oldOpen}">${oldOpen ? "Hide" : "Show"}: ${label}</button>` + (oldOpen ? rounds.map(([r, list]) => `<section class="panel"><b>Round ${r}</b>${list.map(([id, t]) => `<div class="pl">${face(nameOf(id), 34)}<span>${esc(nameOf(id))}</span><strong>${esc(t)}</strong></div>`).join("")}</section>`).join("") : "");
 }
 
 function endScreen() {
@@ -274,10 +433,11 @@ function endScreen() {
   <section class="panel mid">${bad.map(p => `<div><small>The ${esc(p.role)} was</small><div class="who">${hat("#ff2d46")} ${esc(p.name)}</div></div>`).join("")}
   <p>Civilians' word: <b>${esc(r.civ || "")}</b><br>Undercover word: <b>${esc(r.und || "")}</b></p></section>
   <section class="panel"><b>Scores</b>${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}</span><strong>${p.score || 0}</strong></div>`).join("")}</section>
-  ${isHost() ? `<button class="blue" data-a="again">↻ Play again</button><button class="ghost" data-a="lobby">Back to lobby</button>` : `<p class="m mid">Waiting for the host.</p>`}
+  ${roundsPanel(R.meta.round, "Clues from all rounds")}
+  ${isHost() ? `<button class="blue" data-a="again">↻ Play again</button><button class="ghost" data-a="lobby">Back to lobby</button><button class="ghost small" data-a="closeroom">Close room</button>` : `<p class="m mid">Waiting for the host.</p>`}
   <button class="ghost" data-a="leave">Back to home</button></div></div>`, {
     again: start,
-    lobby: () => set(path("meta/status"), "lobby"),
+    lobby: toLobby, old: toggleOld, closeroom,
     leave
   }, "end" + R.meta.game);
 }
@@ -305,7 +465,8 @@ function speakingOrder(ids, roles) {
   return a;
 }
 async function start() {
-  const ids = players().map(p => p.id);
+  const everyone = players();
+  const ids = everyone.filter(p => R.presence?.[p.id] === true).map(p => p.id);
   if (ids.length < 3) { error = "You need at least 3 players."; return render(); }
   let pool = [];
   for (const c in BANK) if (!prefs.off.includes(c)) pool = pool.concat(BANK[c].split(","));
@@ -330,16 +491,20 @@ async function start() {
   ids.forEach(x => since[x] = under.includes(x) ? 0 : (h.since?.[x] ?? 3) + 1);
 
   const game = (R.meta.game || 0) + 1;
+  const order = speakingOrder(ids, roles);
   const changes = {
     "host": { roles, civ, und, used: used.concat(pair), last: under, since },
     "meta/status": "play", "meta/timers": prefs.timers !== false, "meta/game": game, "meta/round": 1, "meta/voteKey": `g${game}r1`,
-    "meta/order": speakingOrder(ids, roles), "meta/note": null, "meta/result": null, "meta/guesser": null,
-    "guess": null
+    "meta/order": order, "meta/orders": { r1: order }, "meta/note": null, "meta/result": null, "meta/guesser": null,
+    "guess": null, "clues": null, "votes": null, "leave": null
   };
+  everyone.forEach(p => { if (!ids.includes(p.id)) changes[`players/${p.id}`] = null; });
   ids.forEach(x => {
     changes["secrets/" + x] = { word: roles[x] === "Civilian" ? civ : roles[x] === "Undercover" ? und : "" };
     changes[`players/${x}/alive`] = true;
     changes[`players/${x}/role`] = null;
+    changes[`players/${x}/left`] = null;
+    changes[`players/${x}/gone`] = null;
   });
   showWord = false;
   await update(ref(db, "rooms/" + code), changes);
@@ -395,19 +560,23 @@ async function afterGuess(guess) {
     await checkWin(players().filter(p => p.alive && p.id !== who).map(p => p.id), `${nameOf(who)} was Mr. White and did not guess the word.`);
   } finally { guessing = false; }
 }
-async function checkWin(alive, note) {
+function verdict(alive) {
   const roles = R.host.roles;
   const civ = alive.filter(id => roles[id] === "Civilian").length;
-  const bad = alive.length - civ;
-  if (!bad) return finish("Civilians win", Object.keys(roles).filter(id => roles[id] === "Civilian"));
-  if (civ <= 1) return finish("The impostors win", alive.filter(id => roles[id] !== "Civilian"));
+  if (alive.length === civ) return ["Civilians win", Object.keys(roles).filter(id => roles[id] === "Civilian")];
+  if (civ <= 1) return ["The impostors win", alive.filter(id => roles[id] !== "Civilian")];
+  return null;
+}
+async function checkWin(alive, note) {
+  const v = verdict(alive);
+  if (v) return finish(...v);
   await nextRound(alive, note);
 }
 async function nextRound(alive, note) {
-  const round = R.meta.round + 1;
+  const round = R.meta.round + 1, order = speakingOrder(alive, R.host.roles);
   await update(ref(db, "rooms/" + code), {
     "meta/status": "play", "meta/round": round, "meta/voteKey": `g${R.meta.game}r${round}`,
-    "meta/order": speakingOrder(alive, R.host.roles), "meta/note": note, "meta/guesser": null
+    "meta/order": order, ["meta/orders/r" + round]: order, "meta/note": note, "meta/guesser": null
   });
 }
 async function finish(title, winners) {
@@ -431,14 +600,19 @@ async function boot() {
     const fb = initializeApp(firebaseConfig);
     db = getDatabase(fb);
     uid = (await signInAnonymously(getAuth(fb))).user.uid;
-    // Rejoin after a refresh or a locked phone
-    const saved = local.get("oww-room", null);
+    // Come back into the room after a refresh, a locked phone or a lost connection
+    const saved = loadRoom();
     const invited = new URLSearchParams(location.search).get("room");
     if (saved && (!invited || invited.toUpperCase() === saved)) {
       code = saved;
-      if ((await get(path("players/" + uid + "/name"))).exists()) return enter(saved);
+      const [meta, mine, kicked] = await Promise.all([get(path("meta")), get(path("players/" + uid)), get(path("kicked/" + uid))]);
+      if (kicked.exists()) { forgetRoom(); error = "The host removed you from this room."; }
+      else if (!meta.exists()) { forgetRoom(); error = "That room was closed."; }
+      else if (mine.child("name").exists()) return enter(saved);
+      else if (meta.val().status === "lobby" && prefs.name) { await set(path("players/" + uid + "/name"), prefs.name); return enter(saved); }
+      else forgetRoom();
       code = null;
-    }
+    } else if (!saved) forgetRoom();
     home();
   } catch (x) {
     console.error(x);
