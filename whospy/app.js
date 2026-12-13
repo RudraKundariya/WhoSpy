@@ -14,7 +14,19 @@ const prefs = local.get("oww-online", { name: "", under: 1, white: 0, off: [], c
 const savePrefs = () => local.set("oww-online", prefs);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const points = { "Civilian": 2, "Undercover": 10, "Mr. White": 6 };
+const points = { "Civilian": 2, "Undercover": 6, "Mr. White": 10 };
+// Most Undercovers / Mr. Whites allowed for a given number of players (leader included)
+const CAPS = { 3: [1, 0], 4: [1, 0], 5: [1, 1], 6: [1, 1], 7: [2, 1], 8: [2, 1], 9: [3, 1], 10: [3, 1], 11: [3, 2], 12: [3, 2], 13: [4, 2], 14: [4, 2], 15: [5, 2], 16: [5, 2] };
+const capsFor = n => n < 3 ? [0, 0] : CAPS[Math.min(n, 16)];
+// What will really be used: the leader's choice, limited by the caps (always at least one spy)
+function rolesFor(n) {
+  const [cu, cw] = capsFor(n);
+  const white = Math.min(prefs.white, cw);
+  const under = Math.max(white ? 0 : 1, Math.min(prefs.under, cu));
+  return { under, white, cu, cw, civ: n - under - white };
+}
+const BELL_WAIT = 20000;
+let bellSeen = 0;
 
 let db, uid, code = null, stops = [], error = "", showWord = false, resolving = "";
 let hostStops = [], off = 0, manage = false, oldOpen = false, alerted = "", audio = null, busy = false, rejoining = false, claiming = false;
@@ -281,29 +293,22 @@ function lobby() {
   const list = players();
   const link = location.origin + location.pathname + "?room=" + code;
   const text = encodeURIComponent(`Play WhoSpy with me. Lobby ${code}: ${link}`);
-  const max = Math.max(1, Math.floor((list.length - 1) / 2));
-  prefs.white = Math.min(prefs.white, max);
-  prefs.under = Math.min(prefs.under, max - prefs.white);
-  if (prefs.under + prefs.white < 1) prefs.under = 1;
+  const rf = rolesFor(list.length);
   const cats = Object.keys(BANK).concat(prefs.custom.length ? ["My words"] : []);
-  const step = (label, k) => `<div class="row between"><span>${label}</span><span class="row"><button class="ghost small" data-a="less" data-v="${k}" aria-label="Fewer ${label}">−</button><b>${prefs[k]}</b><button class="ghost small" data-a="more" data-v="${k}" aria-label="More ${label}">+</button></span></div>`;
+  const step = (label, k) => { const cap = k === "under" ? rf.cu : rf.cw, v = k === "under" ? rf.under : rf.white;
+    return `<div class="row between"><span>${label} <small>(max ${cap})</small></span><span class="row"><button class="ghost small" data-a="less" data-v="${k}" aria-label="Fewer ${label}" ${v <= (k === "under" && !rf.white ? 1 : 0) ? "disabled" : ""}>−</button><b>${v}</b><button class="ghost small" data-a="more" data-v="${k}" aria-label="More ${label}" ${v >= cap ? "disabled" : ""}>+</button></span></div>`; };
   show(`${bar(`<button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby">
   <section class="panel"><small>Lobby code</small><button class="codebox" data-a="copy" aria-label="Copy invite link"><span class="code">${code}</span><span>Copy link</span></button>
   <a class="btn green" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Invite on WhatsApp</a><div id="qr"></div>
   <b>Players (${list.length})</b><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}${R.presence?.[p.id] === true || p.id === uid ? "" : " <small>offline</small>"}</span>${p.id === R.meta.host ? `<span title="Leader">👑</span>` : ""}${isHost() && p.id !== uid ? `<button class="ghost small" data-a="kick" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ""}</div>`).join("")}</div></section>
   <div class="stack"><div class="waiting">${hourglass}<h2>${list.length < 3 ? "Waiting for more players…" : "Game will start soon…"}</h2><button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
   ${isHost() ? `<button class="red" data-a="start" ${list.length < 3 ? "disabled" : ""}>${list.length < 3 ? "Need at least 3 players" : "▶ Start game"}</button>
-  <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
+  <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<p class="m">${rf.civ} Civilian${rf.civ === 1 ? "" : "s"} with ${list.length} players${list.length < 3 ? " (need at least 3)" : ""}</p><button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
   <section class="panel"><b>Word packs</b><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
   <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section><button class="ghost small" data-a="closeroom">Close room</button>` : ""}</div></div>`, {
     copy: async () => { try { await navigator.clipboard.writeText(link); error = "Link copied."; } catch { error = link; } render(); },
-    less: k => { if (prefs[k] > 0 && prefs.under + prefs.white > 1) prefs[k]--; savePrefs(); render(); },
-    more: k => {
-      const other = k === "under" ? "white" : "under";
-      if (prefs.under + prefs.white < max) prefs[k]++;
-      else if (prefs[other] > 0) { prefs[other]--; prefs[k]++; }
-      savePrefs(); render();
-    },
+    less: k => { const v = rolesFor(list.length)[k === "under" ? "under" : "white"]; if (v > (k === "under" && !rf.white ? 1 : 0)) { prefs[k] = v - 1; savePrefs(); } render(); },
+    more: k => { const r = rolesFor(list.length), cap = k === "under" ? r.cu : r.cw, v = k === "under" ? r.under : r.white; if (v < cap) { prefs[k] = v + 1; savePrefs(); } render(); },
     timers: () => { prefs.timers = prefs.timers === false; savePrefs(); render(); },
     cat: c => { prefs.off = prefs.off.includes(c) ? prefs.off.filter(x => x !== c) : prefs.off.concat(c); savePrefs(); render(); },
     own: () => {
@@ -331,6 +336,9 @@ function turnOf() {
   const m = R.meta, clues = R.clues?.[m.voteKey] || {};
   return (m.order || []).find(id => R.players[id]?.alive && !clues[id]) || "";
 }
+const bellLeft = () => Math.max(0, Math.ceil(((R.meta?.bell?.at || 0) + BELL_WAIT - now()) / 1000));
+const bellText = () => bellLeft() ? `🔔 Ring again in ${bellLeft()}s` : "🔔 Ring the bell";
+setInterval(() => { const b = document.getElementById("bellbtn"); if (b) { b.textContent = bellText(); b.disabled = bellLeft() > 0; } }, 500);
 const mmss = s => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
 function timeLeft() { return clock ? Math.max(0, Math.ceil((clock.end - Date.now()) / 1000)) : 0; }
 // Each phone counts down from when it sees the turn; the host's countdown is the one that acts
@@ -358,6 +366,11 @@ function playScreen() {
   const nextBanner = m.status === "play" && queue[0] !== uid && queue[1] === uid
     ? `<section class="panel mid next"><h2>You're next!</h2><p>${esc(nameOf(queue[0]))} is giving a clue. Start thinking of yours.</p></section>` : "";
   if (m.status === "play" && queue[0] === uid && alerted !== m.voteKey) { alerted = m.voteKey; if (prefs.alerts !== false) turnAlert(); }
+  const bell = m.bell;
+  if (bell && bell.n !== bellSeen) {
+    bellSeen = bell.n;
+    if (bell.to === uid && m.status === "play" && now() - bell.at < 8000 && prefs.alerts !== false) turnAlert();
+  }
   if (pickKey !== m.voteKey) { pickKey = m.voteKey; pick = ""; }
   if (m.status === "play") setClock(m.voteKey + (turn || "vote"), turn ? "clue" : "vote");
   else clock = null;
@@ -372,7 +385,7 @@ function playScreen() {
   } else if (turn) {
     action = turn === uid
       ? `<section class="panel mid"><h2>Give a clue!</h2><p>Everyone is waiting for your clue…</p><div class="send"><input id="clue" maxlength="40" placeholder="Enter your clue…" aria-label="Your clue" autocomplete="off"><button class="blue" data-a="send" aria-label="Send clue">➤</button></div><small>💡 Be clever, but don't reveal your word!</small></section>`
-      : `<section class="panel mid">${face(nameOf(turn), 72)}<h2>${esc(nameOf(turn))} is giving a clue…</h2>${isHost() ? `<button class="ghost small" data-a="skipturn">Skip their turn</button>` : ""}</section>`;
+      : `<section class="panel mid">${face(nameOf(turn), 72)}<h2>${esc(nameOf(turn))} is giving a clue…</h2>${isHost() ? `<button class="blue small" id="bellbtn" data-a="bell" ${bellLeft() ? "disabled" : ""}>${bellText()}</button><button class="ghost small" data-a="skipturn">Skip their turn</button>` : ""}</section>`;
     action += history;
   } else {
     const mine = votes[uid];
@@ -396,6 +409,7 @@ function playScreen() {
       if (word && text.toLowerCase().includes(word.toLowerCase())) { error = "Your clue can't contain your word."; return render(); }
       await set(path(`clues/${m.voteKey}/${uid}`), text);
     },
+    bell: () => { if (bellLeft()) return; return set(path("meta/bell"), { to: turn, n: (m.bell?.n || 0) + 1, at: now() }); },
     skipturn: () => set(path(`clues/${m.voteKey}/${turn}`), "(no clue)"),
     choose: v => { pick = v; render(); },
     submit: () => set(path(`votes/${m.voteKey}/${uid}`), pick),
@@ -480,9 +494,7 @@ async function start() {
   const pair = fresh[Math.floor(Math.random() * fresh.length)];
   const [civ, und] = shuffle(pair.split("|"));
 
-  const max = Math.floor((ids.length - 1) / 2);
-  const white = Math.min(prefs.white, max);
-  const count = Math.max(white ? 0 : 1, Math.min(prefs.under, max - white));
+  const { under: count, white } = rolesFor(ids.length);
   const under = pickUnder(ids, count, h.last || [], h.since || {});
   const rest = shuffle(ids.filter(x => !under.includes(x)));
   const roles = {};
