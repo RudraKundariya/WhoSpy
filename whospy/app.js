@@ -3,7 +3,7 @@ import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/1
 import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./config.js";
 import { BANK } from "./words.js";
-import { hat, spy, hourglass, trophy, face } from "./art.js";
+import { hat, face } from "./art.js";
 
 const app = document.getElementById("app");
 const local = {
@@ -67,11 +67,24 @@ document.addEventListener("pointerdown", unlockAudio, { passive: true });
 
 const colors = ["#ff2d46", "#ffc93c", "#2f9bff", "#8b5cf6", "#34d399", "#f472b6"];
 const confetti = () => `<div class="confetti" aria-hidden="true">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${(i % 10) / 8}s"></i>`).join("")}</div>`;
-const brand = `<span class="brand">${hat()}<span>Who<b>Spy</b></span></span>`;
+const logo = `<svg class="hat" width="36" height="32" viewBox="0 0 48 42" aria-hidden="true" fill="#fff"><path d="M13 18 16 5q1-3 4-2l4 2 4-2q3-1 4 2l3 13z"/><path d="M3 20q21-8 42 0-3 5-21 5T3 20z"/><circle cx="16" cy="34" r="6"/><circle cx="32" cy="34" r="6"/><path d="M19 32q5-3 10 0v3q-5-3-10 0z"/></svg>`;
+const brand = `<span class="brand">${logo}<span>Who<b>Spy</b></span></span>`;
 const bar = right => `<nav class="bar">${brand}<span class="row">${right}</span></nav>`;
 const SECONDS = { clue: 60, vote: 180 };
+const copyIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>`;
+const ic = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  play: ic('<path d="M7 4v16l13-8z"/>'), home: ic('<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>'),
+  user: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21q0-7 8-7t8 7z"/>'), door: ic('<path d="M6 3h12v18H6zM14 11v3h2v-3z" fill-rule="evenodd"/>'),
+  group: ic('<circle cx="12" cy="7" r="3.5"/><circle cx="4.5" cy="10" r="2.5"/><circle cx="19.5" cy="10" r="2.5"/><path d="M6 20q0-8 6-8t6 8zM0 19q0-6 6-5-2 2-2 5zM24 19q0-6-6-5 2 2 2 5z"/>'),
+  invite: ic('<circle cx="9" cy="8" r="4"/><path d="M1 21q0-7 8-7t8 7zM18 6h2v3h3v2h-3v3h-2v-3h-3V9h3z"/>'),
+  mask: ic('<path d="M2 7q10-3 20 0 0 11-6 11-3 0-4-3-1 3-4 3Q2 18 2 7zm4 4q2 3 4 0-2-2-4 0zm8 0q2 3 4 0-2-2-4 0z" fill-rule="evenodd"/>'),
+  join: ic('<path d="M3 10h10V4l9 8-9 8v-6H3z"/>'), book: ic('<path d="M2 4q6-2 9 1v15q-3-3-9-1zM22 4q-6-2-9 1v15q3-3 9-1z"/>')
+};
+const art = (name, cls = "") => `<img class="bg ${cls}" src="${name}.webp" alt="">`;
 let lastScreen = "", lastNote = "", view = "land", pick = "", pickKey = "", clock = null;
 
+let hotTimer;
 // Draw a screen, keeping whatever the user is typing
 function show(html, handlers, screen = "home") {
   // animate only when the screen changes, not on every live update
@@ -80,7 +93,9 @@ function show(html, handlers, screen = "home") {
   lastScreen = screen;
   const typed = [...app.querySelectorAll("input")].map(i => [i.id, i.value]);
   const focus = document.activeElement?.id;
-  app.innerHTML = html + `<p class="hot" role="alert">${esc(error)}</p>`;
+  app.innerHTML = html + `<p class="hot" role="alert">${esc(error)}</p><footer class="foot">Developed by <b>Rudra Kundariya</b></footer>`;
+  clearTimeout(hotTimer);
+  if (error) hotTimer = setTimeout(() => { error = ""; const hot = app.querySelector(".hot"); if (hot) hot.textContent = ""; }, 4000);
   typed.forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   if (focus) document.getElementById(focus)?.focus();
   app.onclick = async e => {
@@ -106,15 +121,31 @@ function home() {
     <li>Civilians win by voting out every impostor. Impostors win by lasting until one Civilian is left.</li>
     <li>Mr. White has no word, and can win by guessing yours when voted out.</li></ol>
     <button class="blue" data-a="join">Join a game</button><button class="ghost" data-a="back">Back</button></section>`, { join: go("join"), back: go("land") }, "how");
-  if (view === "land") return show(`${bar("")}<div class="split"><div>${spy()}</div><header class="hero">
-    <h1>WHO<b>SPY</b></h1><p class="tag">Guess the undercover.<br><u>Unmask the truth!</u></p>
-    <button class="red" data-a="play">▶ Play now</button><button class="ghost" data-a="how">How to play</button></header></div>`, { play: go("join"), how: go("how") }, "land");
-  show(`${bar(`<button class="ghost small" data-a="back">Home</button>`)}<div class="split"><div class="intro">${spy("?")}<p>Join a lobby and<br>start playing with friends!</p></div>
-  <section class="panel"><h2>Join game</h2><input id="name" maxlength="20" placeholder="Enter your name" aria-label="Your name" value="${esc(prefs.name)}">
-  <input id="code" maxlength="5" autocapitalize="characters" placeholder="Enter lobby code" aria-label="Lobby code" value="${esc(invited.toUpperCase())}">
-  <button class="blue" data-a="join">Join lobby</button><div class="or">or</div><button class="violet" data-a="create">+ Create new lobby</button></section></div>`,
-  { join: () => join(val("code").toUpperCase()), create, back: () => { view = "land"; history.replaceState(null, "", location.pathname); render(); } }, "join");
+  if (view === "land") return show(`${bar(`<button class="ghost small" data-a="back">${I.home} Home</button>`)}<div class="duo"><div class="scene home"></div><div class="hero"><div class="space home"></div>
+    <h1>Who<b>Spy</b></h1><p class="tag">Guess the Undercover!</p><p class="sub">A fun party game of clues,<br>bluffs and betrayal!</p>
+    <button class="red wide" data-a="play">${I.play} Play Now</button>
+    <div class="features"><button data-a="play">${I.group}<span>Create<br>Room</span></button><button data-a="play">${I.invite}<span>Invite<br>Friends</span></button><button data-a="how">${I.mask}<span>Find the<br>Undercover</span></button></div>
+    <button class="ghost small" data-a="how">How to play</button></div></div>`, { play: go("join"), how: go("how"), back: go("land") }, "land");
+  show(`${bar(`<button class="ghost small" data-a="back">${I.home} Home</button>`)}<div class="duo"><div class="scene join-art"></div><div class="col"><div class="space join-gap"></div>
+  <section class="panel join"><h2>Join Game</h2><label class="field">${I.user}<input id="name" maxlength="20" placeholder="Your Name" aria-label="Your name" autocomplete="nickname" value="${esc(prefs.name)}"></label>
+  <label class="field">${I.door}<input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Room Code" aria-label="Lobby code" value="${esc(invited.toUpperCase())}"></label>
+  <button class="blue wide" data-a="join">${I.join} Join Lobby</button><div class="or">OR</div><button class="violet wide" data-a="create">+ Create New Lobby</button></section>
+  <button class="link" data-a="back">← Back to Home</button></div></div>`,
+  { join: () => busyWhile("join", "Joining…", () => join(val("code").toUpperCase())), create: () => busyWhile("create", "Creating…", create), back: () => { view = "land"; history.replaceState(null, "", location.pathname); render(); } }, "join");
 }
+// Show progress on the pressed button and block double taps. Any redraw restores the buttons.
+async function busyWhile(a, label, task) {
+  app.querySelectorAll('[data-a="join"], [data-a="create"]').forEach(b => { b.disabled = true; if (b.dataset.a === a) b.textContent = label; });
+  try { await task(); }
+  catch (x) { code = null; throw x; } // so the join screen is drawn again with the error
+}
+document.addEventListener("input", e => {
+  const el = e.target;
+  if (el.id !== "code") return;
+  const at = el.selectionStart;
+  el.value = el.value.toUpperCase();
+  el.setSelectionRange(at, at);
+});
 function takeName() {
   const n = val("name").slice(0, 20);
   if (!n) { error = "Type your name first."; render(); return null; }
@@ -160,10 +191,11 @@ function enter(c) {
     }
     R[key] = v;
     if (key === "kicked" && v?.[uid]) return goHome("The host removed you from this room.");
+    if (key === "chat" && fillChat()) return;
     render(); hostWork();
     if (key === "presence" || key === "players" || key === "meta") tick();
   }, x => console.error(p, x)));
-  ["meta", "players", "votes", "clues", "presence", "kicked"].forEach(k => listen(k, k));
+  ["meta", "players", "votes", "clues", "chat", "presence", "kicked"].forEach(k => listen(k, k));
   listen("secret", "secrets/" + uid);
   stops.push(onValue(ref(db, ".info/serverTimeOffset"), s => { off = s.val() || 0; }));
   stops.push(onValue(ref(db, ".info/connected"), async s => {
@@ -229,6 +261,14 @@ async function checkRejoin() {
   if (rejoining || !("players" in R) || R.meta?.status !== "lobby" || R.players?.[uid]?.name || R.kicked?.[uid]) return;
   rejoining = true;
   try { await set(path("players/" + uid + "/name"), prefs.name || "Player"); } catch (x) { console.error(x); } finally { rejoining = false; }
+}
+// The leader is always ready. Everyone else taps Ready once and stays ready for the room.
+const isReady = p => p.id === R.meta.host || p.ready === true;
+const online = p => p.id === uid || R.presence?.[p.id] === true;
+const notReady = () => players().filter(p => online(p) && !isReady(p));
+async function toggleReady() {
+  try { await set(path(`players/${uid}/ready`), !R.players?.[uid]?.ready); }
+  catch (x) { console.error(x); error = "Couldn't save Ready. The leader needs to publish the new database rules."; render(); }
 }
 function successor() {
   return Object.keys(R.players || {}).filter(id => id !== uid && R.presence?.[id] === true && R.players[id].name && !R.players[id].gone).sort()[0] || "";
@@ -297,15 +337,20 @@ function lobby() {
   const cats = Object.keys(BANK).concat(prefs.custom.length ? ["My words"] : []);
   const step = (label, k) => { const cap = k === "under" ? rf.cu : rf.cw, v = k === "under" ? rf.under : rf.white;
     return `<div class="row between"><span>${label} <small>(max ${cap})</small></span><span class="row"><button class="ghost small" data-a="less" data-v="${k}" aria-label="Fewer ${label}" ${v <= (k === "under" && !rf.white ? 1 : 0) ? "disabled" : ""}>−</button><b>${v}</b><button class="ghost small" data-a="more" data-v="${k}" aria-label="More ${label}" ${v >= cap ? "disabled" : ""}>+</button></span></div>`; };
-  show(`${bar(`<button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby">
-  <section class="panel"><small>Lobby code</small><button class="codebox" data-a="copy" aria-label="Copy invite link"><span class="code">${code}</span><span>Copy link</span></button>
-  <a class="btn green" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Invite on WhatsApp</a><div id="qr"></div>
-  <b>Players (${list.length})</b><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}${R.presence?.[p.id] === true || p.id === uid ? "" : " <small>offline</small>"}</span>${p.id === R.meta.host ? `<span title="Leader">👑</span>` : ""}${isHost() && p.id !== uid ? `<button class="ghost small" data-a="kick" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ""}</div>`).join("")}</div></section>
-  <div class="stack"><div class="waiting">${hourglass}<h2>${list.length < 3 ? "Waiting for more players…" : "Game will start soon…"}</h2><button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
-  ${isHost() ? `<button class="red" data-a="start" ${list.length < 3 ? "disabled" : ""}>${list.length < 3 ? "Need at least 3 players" : "▶ Start game"}</button>
+  const waiting = notReady(), mine = R.players?.[uid]?.ready === true;
+  const enough = list.filter(online).length >= 3;
+  const status = !enough ? "Waiting for more players…" : waiting.length ? `Waiting for ${waiting.length} to get ready…` : isHost() ? "Everyone is ready!" : "Waiting for the leader to start";
+  const on = cats.filter(c => !prefs.off.includes(c));
+  const picked = on.length === cats.length ? "All" : on.length === 1 ? on[0] : on.length;
+  show(`${bar(`<button class="pill" data-a="copy" aria-label="Copy invite link">Room: ${code} ${copyIcon}</button><button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby"><div class="stack">
+  <section class="panel share"><div id="qr"></div><div><b>Share this room</b><small>Let your friends join!</small><button class="ghost small" data-a="copy">${copyIcon} Copy Link</button><a class="wa" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Invite on WhatsApp</a></div></section>
+  <section class="panel players"><div class="row between head"><b>${I.group} Players (${list.length})</b><small class="status${enough && !waiting.length ? " go" : ""}">● ${status}</small></div><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 42)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}${online(p) ? "" : " <small>offline</small>"}</span>${p.id === R.meta.host ? `<i class="crown">👑</i><i class="hosttag">Host</i>` : ""}<i class="ready${isReady(p) ? " yes" : ""}">${isReady(p) ? "✔ Ready" : "Not ready"}</i>${isHost() ? (p.id !== uid ? `<button class="x" data-a="kick" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : `<i class="x"></i>`) : ""}</div>`).join("")}</div>
+  ${isHost() ? "" : `<button class="${mine ? "ghost" : "green"} wide" data-a="ready">${mine ? "✔ You're ready (tap to undo)" : "I'm ready"}</button>`}</section>
+  <button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
+  <div class="stack">${isHost() ? `<section class="panel packs"><div class="row between"><b>Word Packs</b><small>Selected: ${esc(String(picked))}</small></div><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
+  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section>
   <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<p class="m">${rf.civ} Civilian${rf.civ === 1 ? "" : "s"} with ${list.length} players${list.length < 3 ? " (need at least 3)" : ""}</p><button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
-  <section class="panel"><b>Word packs</b><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
-  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section><button class="ghost small" data-a="closeroom">Close room</button>` : ""}</div></div>`, {
+  <button class="red wide" data-a="start" ${!enough || waiting.length ? "disabled" : ""}>${I.play} ${!enough ? "Need at least 3 players" : waiting.length ? "Waiting for Ready" : "Start Game"}</button><button class="ghost small" data-a="closeroom">Close room</button>` : ""}</div></div>`, {
     copy: async () => { try { await navigator.clipboard.writeText(link); error = "Link copied."; } catch { error = link; } render(); },
     less: k => { const v = rolesFor(list.length)[k === "under" ? "under" : "white"]; if (v > (k === "under" && !rf.white ? 1 : 0)) { prefs[k] = v - 1; savePrefs(); } render(); },
     more: k => { const r = rolesFor(list.length), cap = k === "under" ? r.cu : r.cw, v = k === "under" ? r.under : r.white; if (v < cap) { prefs[k] = v + 1; savePrefs(); } render(); },
@@ -317,9 +362,26 @@ function lobby() {
       else { prefs.custom.push(a + "|" + b); savePrefs(); document.getElementById("w1").value = document.getElementById("w2").value = ""; }
       render();
     },
-    start, leave, kick, alerts, closeroom
+    start, leave, kick, alerts, closeroom, ready: toggleReady
   }, "lobby");
-  if (window.QRCode) new window.QRCode(document.getElementById("qr"), { text: link, width: 512, height: 512, correctLevel: window.QRCode.CorrectLevel.M });
+  drawQR(link);
+}
+
+// The QR library is downloaded the first time a lobby opens
+let qrLib = null, qrCache = { link: "", nodes: [] };
+async function drawQR(link) {
+  qrLib ||= new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+    s.onload = ok; s.onerror = () => { qrLib = null; s.remove(); fail(); };
+    document.head.append(s);
+  });
+  try { await qrLib; } catch { return; } // the code and link still work without it
+  const box = document.getElementById("qr");
+  if (!box || box.childNodes.length) return;
+  if (qrCache.link === link) return box.append(...qrCache.nodes);
+  new window.QRCode(box, { text: link, width: 320, height: 320, correctLevel: window.QRCode.CorrectLevel.M });
+  qrCache = { link, nodes: [...box.childNodes] };
 }
 
 function wordCard() {
@@ -328,7 +390,7 @@ function wordCard() {
     : `<b class="word">Mr. White</b><small>You have no word. Blend in.</small>`;
   return `<button class="card secret${showWord ? " flipped" : ""}" data-a="word" aria-label="Show or hide my word"><span class="inner">
   <span class="side front">${hat("#fff", 56)}<b>${esc(nameOf(uid))}, tap to see your word</b></span>
-  <span class="side back">${back}<small>Tap to hide</small></span></span></button>`;
+  <span class="side back">${back}<small>Keep it secret! (tap to hide)</small></span></span></button>`;
 }
 
 // Whose turn it is to give a clue; empty once everyone has
@@ -340,21 +402,32 @@ const bellLeft = () => Math.max(0, Math.ceil(((R.meta?.bell?.at || 0) + BELL_WAI
 const bellText = () => bellLeft() ? `🔔 Ring again in ${bellLeft()}s` : "🔔 Ring the bell";
 setInterval(() => { const b = document.getElementById("bellbtn"); if (b) { b.textContent = bellText(); b.disabled = bellLeft() > 0; } }, 500);
 const mmss = s => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-function timeLeft() { return clock ? Math.max(0, Math.ceil((clock.end - Date.now()) / 1000)) : 0; }
-// Each phone counts down from when it sees the turn; the host's countdown is the one that acts
-function setClock(key, kind) {
-  if (!R.meta.timers) clock = null;
-  else if (clock?.key !== key) clock = { key, kind, end: Date.now() + SECONDS[kind] * 1000 };
+// One end time for everyone: the leader writes it in server time and every phone counts down to it
+function timeLeft() {
+  if (!clock) return 0;
+  const d = R.meta.deadline, full = SECONDS[clock.kind];
+  return d?.key === clock.key ? Math.min(full, Math.max(0, Math.ceil((d.end - now()) / 1000))) : full;
 }
+function setClock(key, kind) { clock = R.meta.timers ? { key, kind } : null; }
+let sentDeadline = "", acted = { key: "", at: 0 };
 setInterval(() => {
   if (!clock || !code || R.meta?.status !== "play") return;
   const el = document.getElementById("timer");
   if (el) el.textContent = mmss(timeLeft());
-  if (timeLeft() || !isHost()) return;
-  const done = clock; clock = { ...done, end: Date.now() + 5000 };
+  if (!isHost()) return;
+  const { key, kind } = clock;
+  if (R.meta.deadline?.key !== key) {
+    if (sentDeadline !== key) {
+      sentDeadline = key;
+      set(path("meta/deadline"), { key, end: now() + SECONDS[kind] * 1000 }).catch(x => { sentDeadline = ""; console.error(x); });
+    }
+    return;
+  }
+  if (timeLeft() || (acted.key === key && Date.now() - acted.at < 5000)) return;
+  acted = { key, at: Date.now() };
   const turn = turnOf();
-  if (done.kind === "clue" && turn) set(path(`clues/${R.meta.voteKey}/${turn}`), "(no clue)").catch(console.error);
-  else if (done.kind === "vote") resolveVotes();
+  if (kind === "clue" && turn) set(path(`clues/${R.meta.voteKey}/${turn}`), "(no clue)").catch(console.error);
+  else if (kind === "vote") resolveVotes();
 }, 500);
 
 function playScreen() {
@@ -376,32 +449,36 @@ function playScreen() {
   else clock = null;
 
   const said = (m.order || []).filter(id => clues[id]);
-  const history = said.length ? `<section class="panel"><b>Clues this round</b>${said.map(id => `<div class="pl">${face(nameOf(id), 34)}<span>${esc(nameOf(id))}</span><strong>${esc(clues[id])}</strong></div>`).join("")}</section>` : "";
-  let action;
+  const history = said.length ? `<section class="panel"><b>💬 Submitted Clues</b>${said.map(id => `<div class="pl">${face(nameOf(id), 34)}<span>${esc(nameOf(id))}</span><strong>${esc(clues[id])}</strong></div>`).join("")}</section>` : "";
+  const speakers = (m.order || []).filter(id => R.players[id]?.alive);
+  const given = speakers.filter(id => clues[id]).length;
+  const progress = `<div class="progress"><span>${given} of ${speakers.length} players submitted</span><i><b style="width:${100 * given / Math.max(1, speakers.length)}%"></b></i></div>`;
+  let action, side = "";
   if (m.status === "guess") {
     action = m.guesser === uid
       ? `<section class="panel"><h2>You were Mr. White</h2><p>Guess the Civilians' word.</p><input id="guess" maxlength="40" aria-label="Your guess"><button class="red" data-a="guess">Submit guess</button></section>`
-      : `<section class="panel"><p>Waiting for ${esc(nameOf(m.guesser))} (Mr. White) to guess the word.</p>${isHost() ? `<button class="ghost" data-a="noguess">Skip their guess</button>` : ""}</section>`;
+      : `<section class="panel"><p>Waiting for ${esc(nameOf(m.guesser))} (Mr. White) to guess the word.</p></section>`;
   } else if (turn) {
     action = turn === uid
-      ? `<section class="panel mid"><h2>Give a clue!</h2><p>Everyone is waiting for your clue…</p><div class="send"><input id="clue" maxlength="40" placeholder="Enter your clue…" aria-label="Your clue" autocomplete="off"><button class="blue" data-a="send" aria-label="Send clue">➤</button></div><small>💡 Be clever, but don't reveal your word!</small></section>`
-      : `<section class="panel mid">${face(nameOf(turn), 72)}<h2>${esc(nameOf(turn))} is giving a clue…</h2>${isHost() ? `<button class="blue small" id="bellbtn" data-a="bell" ${bellLeft() ? "disabled" : ""}>${bellText()}</button><button class="ghost small" data-a="skipturn">Skip their turn</button>` : ""}</section>`;
-    action += history;
+      ? `<section class="panel mid">${progress}<h2>💡 Give a clue!</h2><p>Be clever, but don't reveal your word!</p><div class="send"><input id="clue" maxlength="40" placeholder="Enter your clue…" aria-label="Your clue" autocomplete="off"><button class="blue" data-a="send" aria-label="Send clue">➤</button></div></section>`
+      : `<section class="panel mid">${face(nameOf(turn), 72)}<h2>${esc(nameOf(turn))} is giving a clue…</h2>${progress}${isHost() ? `<button class="blue small" id="bellbtn" data-a="bell" ${bellLeft() ? "disabled" : ""}>${bellText()}</button>` : ""}</section>`;
+    side = history || `<section class="panel desk"><b>💬 Submitted Clues</b><p class="m">Clues will appear here.</p></section>`;
   } else {
     const mine = votes[uid];
-    action = history + (me.alive
-      ? `<div class="mid"><h2>Who is the Undercover?</h2><p class="m">Vote for the person you suspect!</p></div>
-        <div class="tiles">${alive.filter(p => p.id !== uid).map((p, i) => `<button class="tile" style="--i:${i}" data-a="choose" data-v="${p.id}" aria-pressed="${(pick || mine) === p.id}">${face(p.name, 64)}<span class="pname">${esc(p.name)}</span><i class="radio"></i></button>`).join("")}</div>
-        <button class="red" data-a="submit" ${pick && pick !== mine ? "" : "disabled"}>${mine && (!pick || pick === mine) ? "Vote submitted ✓" : "Submit vote"}</button>
+    action = history + chatPanel(me.alive);
+    side = (me.alive
+      ? `<div class="mid"><h2>🗳️ Vote for the Undercover!</h2><p class="m">Choose who you think is the spy</p></div>
+        <div class="tiles">${alive.filter(p => p.id !== uid).map((p, i) => `<button class="tile" style="--i:${i}" data-a="choose" data-v="${p.id}" aria-pressed="${(pick || mine) === p.id}">${face(p.name, 84)}<span class="pname">${esc(p.name)}</span><i class="radio"></i><em class="sel">✔ Selected</em></button>`).join("")}</div>
+        <button class="red" data-a="submit" ${pick && pick !== mine ? "" : "disabled"}>${mine && (!pick || pick === mine) ? "Vote submitted ✓" : "Submit Vote"}</button>
         <button class="ghost" data-a="skip" aria-pressed="${mine === "skip"}">${mine === "skip" ? "You skipped ✓" : "Skip vote"}</button>`
       : `<p class="mid">You're out. Watch and don't give hints.</p>`)
-      + `<p class="m mid">${alive.filter(p => votes[p.id]).length} of ${alive.length} have voted.</p>${isHost() ? `<button class="ghost small" data-a="close">Count votes now</button>` : ""}`;
+      + `<p class="m mid">${alive.filter(p => votes[p.id]).length} of ${alive.length} have voted.</p>`;
   }
   const fresh = m.note && m.voteKey + m.note !== lastNote;
   lastNote = m.voteKey + m.note;
   show(`${bar(`<span class="pill">Round ${m.round}</span>${clock ? `<span class="pill">⏱ <span id="timer">${mmss(timeLeft())}</span></span>` : ""}<button class="red small" data-a="leave">Leave</button>`)}
-  ${m.note ? `<div class="note${fresh ? " pop" : ""}" role="status">${esc(m.note)}</div>` : ""}${wordCard()}${nextBanner}${action}${roundsPanel(m.round - 1, "Clues from earlier rounds")}
-  ${isHost() ? `${managePanel()}<button class="ghost small" data-a="abort">End this game</button><button class="ghost small" data-a="closeroom">Close room</button>` : ""}`, {
+  <div class="duo"><div class="col">${m.note ? `<div class="note${fresh ? " pop" : ""}" role="status">${esc(m.note)}</div>` : ""}${wordCard()}${nextBanner}${action}</div><div class="col">${side}${roundsPanel(m.round - 1, "Clues from earlier rounds")}
+  ${isHost() ? hostPanel((m.status === "guess" ? (m.guesser === uid ? "" : `<button class="ghost" data-a="noguess">Skip their guess</button>`) : turn ? (turn === uid ? "" : `<button class="ghost" data-a="skipturn">Skip their turn</button>`) : `<button class="ghost" data-a="close">Count votes now</button>`) + `<button class="ghost" data-a="abort">End this game</button>`) : ""}</div></div>`, {
     word: () => { showWord = !showWord; app.querySelector(".card").classList.toggle("flipped", showWord); },
     send: async () => {
       const text = val("clue"), word = R.secret?.word;
@@ -414,27 +491,63 @@ function playScreen() {
     choose: v => { pick = v; render(); },
     submit: () => set(path(`votes/${m.voteKey}/${uid}`), pick),
     skip: () => { pick = ""; return set(path(`votes/${m.voteKey}/${uid}`), "skip"); },
-    close: () => resolveVotes(),
+    close: () => resolveVotes(), say,
     guess: async () => { if (val("guess")) { await set(path("guess/" + uid), val("guess")); error = "Guess sent."; render(); } },
     noguess: () => afterGuess(""),
     abort: toLobby, old: toggleOld, kick, manage: toggleManage, closeroom,
     leave: () => confirm("Leave this game?") ? leave() : undefined
   }, "play" + m.game);
+  fillChat();
 }
 
-function managePanel() {
-  const others = players().filter(p => p.id !== uid && !p.gone);
-  return `<button class="ghost small" data-a="manage" aria-pressed="${manage}">Manage players</button>` + (manage ? `<section class="panel">${others.map(p => `<div class="pl">${face(p.name, 34)}<span>${esc(p.name)}${R.presence?.[p.id] === true ? "" : " <small>offline</small>"}</span><button class="ghost small" data-a="kick" data-v="${p.id}">Remove</button></div>`).join("") || `<p class="m">No other players.</p>`}</section>` : "");
+/* ---------- chat, open only while voting ---------- */
+function chatLines() {
+  const all = R.chat?.[R.meta.voteKey] || {};
+  return Object.keys(all).sort().map(k => `<p${all[k].by === uid ? ' class="me"' : ""}><b>${esc(R.players?.[all[k].by]?.name || "Player")}</b> ${esc(all[k].text)}</p>`).join("") || `<p class="m">No messages yet.</p>`;
+}
+function fillChat() {
+  const log = document.getElementById("chatlog");
+  if (!log) return false;
+  log.innerHTML = chatLines();
+  log.scrollTop = log.scrollHeight;
+  return true;
+}
+function chatPanel(alive) {
+  return `<section class="panel chat"><b>💬 Discuss and vote</b><div id="chatlog" aria-live="polite">${chatLines()}</div>${alive
+    ? `<div class="send"><input id="chat" maxlength="100" placeholder="Type a message…" aria-label="Chat message" autocomplete="off" enterkeyhint="send"><button class="blue" data-a="say" aria-label="Send message">➤</button></div>`
+    : `<small>You're out, so you can only read.</small>`}</section>`;
+}
+async function say() {
+  const el = document.getElementById("chat"), text = el?.value.trim(), word = R.secret?.word;
+  if (!text) return;
+  if (word && text.toLowerCase().includes(word.toLowerCase())) { error = "Your message can't contain your word."; return render(); }
+  el.value = "";
+  try { await set(path(`chat/${R.meta.voteKey}/${Math.round(now())}_${uid}`), { by: uid, text }); }
+  catch (x) { console.error(x); const box = document.getElementById("chat"); if (box) box.value = text; error = "Message not sent. The leader may need to publish the new database rules."; render(); }
+}
+// Enter sends: chat message, clue, or Mr. White's guess (same as tapping the button)
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  if (e.target.id === "chat") return say();
+  const btn = { clue: "send", guess: "guess" }[e.target.id];
+  if (btn) { e.preventDefault(); app.querySelector(`[data-a="${btn}"]`)?.click(); }
+});
+
+// Everything only the leader can do, folded into one section
+function hostPanel(extra = "", players_ = true) {
+  const others = players_ ? players().filter(p => p.id !== uid && !p.gone) : [];
+  const list = others.length ? `<b>Players</b>${others.map(p => `<div class="pl">${face(p.name, 34)}<span>${esc(p.name)}${R.presence?.[p.id] === true ? "" : " <small>offline</small>"}</span><button class="ghost small" data-a="kick" data-v="${p.id}">Remove</button></div>`).join("")}` : "";
+  return `<button class="ghost small" data-a="manage" aria-expanded="${manage}">⚙ Host controls ${manage ? "▴" : "▾"}</button>` + (manage ? `<section class="panel host">${extra}${list}<button class="ghost danger" data-a="closeroom">Close room</button></section>` : "");
 }
 // Clues from earlier rounds of this game
-function roundsPanel(last, label) {
+function roundsPanel(last, label, bare = false) {
   const m = R.meta, rounds = [];
   for (let r = 1; r <= last; r++) {
     const c = R.clues?.[`g${m.game}r${r}`];
     if (c) rounds.push([r, (m.orders?.[`r${r}`] || Object.keys(c)).filter(id => c[id]).map(id => [id, c[id]])]);
   }
   if (!rounds.length) return "";
-  return `<button class="ghost small" data-a="old" aria-pressed="${oldOpen}">${oldOpen ? "Hide" : "Show"}: ${label}</button>` + (oldOpen ? rounds.map(([r, list]) => `<section class="panel"><b>Round ${r}</b>${list.map(([id, t]) => `<div class="pl">${face(nameOf(id), 34)}<span>${esc(nameOf(id))}</span><strong>${esc(t)}</strong></div>`).join("")}</section>`).join("") : "");
+  return (bare ? "" : `<button class="ghost small" data-a="old" aria-pressed="${oldOpen}">${oldOpen ? "Hide" : "Show"}: ${label}</button>`) + (oldOpen ? rounds.map(([r, list]) => `<section class="panel"><b>Round ${r}</b>${list.map(([id, t]) => `<div class="pl">${face(nameOf(id), 34)}<span>${esc(nameOf(id))}</span><strong>${esc(t)}</strong></div>`).join("")}</section>`).join("") : "");
 }
 
 function endScreen() {
@@ -442,16 +555,22 @@ function endScreen() {
   const r = R.meta.result || {};
   const list = players().sort((a, b) => (b.score || 0) - (a.score || 0));
   const bad = list.filter(p => p.role && p.role !== "Civilian");
-  show(`${lastScreen === "end" + R.meta.game ? "" : confetti()}${bar("")}<div class="split"><div class="intro">${trophy}</div><div class="stack">
-  <h1 class="mid">Game over!</h1><p class="mid">${esc(r.title || "")}</p>
-  <section class="panel mid">${bad.map(p => `<div><small>The ${esc(p.role)} was</small><div class="who">${hat("#ff2d46")} ${esc(p.name)}</div></div>`).join("")}
-  <p>Civilians' word: <b>${esc(r.civ || "")}</b><br>Undercover word: <b>${esc(r.und || "")}</b></p></section>
-  <section class="panel"><b>Scores</b>${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}</span><strong>${p.score || 0}</strong></div>`).join("")}</section>
-  ${roundsPanel(R.meta.round, "Clues from all rounds")}
-  ${isHost() ? `<button class="blue" data-a="again">↻ Play again</button><button class="ghost" data-a="lobby">Back to lobby</button><button class="ghost small" data-a="closeroom">Close room</button>` : `<p class="m mid">Waiting for the host.</p>`}
-  <button class="ghost" data-a="leave">Back to home</button></div></div>`, {
+  const reveal = role => {
+    const who = bad.filter(p => p.role === role);
+    return who.length ? `<div><small>${role === "Mr. White" ? "" : "The "}${role}${who.length > 1 ? "s were" : " was"}</small>${who.map(p => `<div class="who">${I.mask} ${esc(p.name)}</div>`).join("")}</div>` : "";
+  };
+  const rounds = roundsPanel(R.meta.round, "Clues from all rounds", true);
+  show(`${lastScreen === "end" + R.meta.game ? "" : confetti()}${bar("")}<div class="duo"><div class="col">${art("win-top")}
+  <h1 class="mid">Game Over!</h1><p class="mid win">${esc(r.title || "")} 🎉</p>
+  <section class="panel mid">${reveal("Undercover")}${reveal("Mr. White")}
+  <p>Civilians' word: <b>${esc(r.civ || "")}</b><br>Undercover word: <b>${esc(r.und || "")}</b></p></section></div><div class="col">
+  <section class="panel"><b>Scores</b>${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 34)}<span>${esc(p.name)}</span>${r.gained?.[p.id] ? `<em class="gain">+${r.gained[p.id]}</em>` : ""}<strong>${p.score || 0}</strong></div>`).join("")}
+  <small>Only the winners score: Civilian +${points["Civilian"]}, Undercover +${points["Undercover"]}, Mr. White +${points["Mr. White"]}.</small></section>
+  ${isHost() ? `<button class="red wide" data-a="again">↻ Play Again</button><button class="ghost" data-a="lobby">Back to lobby</button>` : `<p class="m mid">Waiting for the host.</p>`}
+  <div class="pair"><button class="ghost" data-a="old" aria-pressed="${oldOpen}">${I.book} ${oldOpen ? "Hide Clues" : "View Clues"}</button><button class="ghost" data-a="leave">${I.home} Back to Home</button></div>
+  ${rounds}${isHost() ? hostPanel("", false) : ""}</div></div>`, {
     again: start,
-    lobby: toLobby, old: toggleOld, closeroom,
+    lobby: toLobby, old: toggleOld, closeroom, manage: toggleManage,
     leave
   }, "end" + R.meta.game);
 }
@@ -482,6 +601,7 @@ async function start() {
   const everyone = players();
   const ids = everyone.filter(p => R.presence?.[p.id] === true).map(p => p.id);
   if (ids.length < 3) { error = "You need at least 3 players."; return render(); }
+  if (R.meta.status === "lobby" && notReady().length) { error = "Wait until everyone is ready."; return render(); }
   let pool = [];
   for (const c in BANK) if (!prefs.off.includes(c)) pool = pool.concat(BANK[c].split(","));
   if (!prefs.off.includes("My words")) pool = pool.concat(prefs.custom);
@@ -508,7 +628,7 @@ async function start() {
     "host": { roles, civ, und, used: used.concat(pair), last: under, since },
     "meta/status": "play", "meta/timers": prefs.timers !== false, "meta/game": game, "meta/round": 1, "meta/voteKey": `g${game}r1`,
     "meta/order": order, "meta/orders": { r1: order }, "meta/note": null, "meta/result": null, "meta/guesser": null,
-    "guess": null, "clues": null, "votes": null, "leave": null
+    "guess": null, "clues": null, "votes": null, "chat": null, "leave": null
   };
   everyone.forEach(p => { if (!ids.includes(p.id)) changes[`players/${p.id}`] = null; });
   ids.forEach(x => {
@@ -542,7 +662,7 @@ async function resolveVotes() {
     const votes = R.votes?.[m.voteKey] || {};
     const alive = players().filter(p => p.alive);
     const tally = {};
-    alive.forEach(p => { const v = votes[p.id]; if (v && alive.some(a => a.id === v)) tally[v] = (tally[v] || 0) + 1; });
+    alive.forEach(p => { const v = votes[p.id]; if (v && v !== p.id && alive.some(a => a.id === v)) tally[v] = (tally[v] || 0) + 1; });
     const top = Math.max(0, ...Object.values(tally));
     const leaders = Object.keys(tally).filter(id => tally[id] === top);
     if (leaders.length !== 1) {
@@ -588,12 +708,13 @@ async function nextRound(alive, note) {
   const round = R.meta.round + 1, order = speakingOrder(alive, R.host.roles);
   await update(ref(db, "rooms/" + code), {
     "meta/status": "play", "meta/round": round, "meta/voteKey": `g${R.meta.game}r${round}`,
-    "meta/order": order, ["meta/orders/r" + round]: order, "meta/note": note, "meta/guesser": null
+    "meta/order": order, ["meta/orders/r" + round]: order, "meta/note": note, "meta/guesser": null, "chat": null
   });
 }
 async function finish(title, winners) {
   const { roles, civ, und } = R.host;
-  const changes = { "meta/status": "end", "meta/result": { title, civ, und }, "meta/voteKey": null, "meta/guesser": null };
+  const gained = Object.fromEntries(winners.filter(id => R.players?.[id]).map(id => [id, points[roles[id]]]));
+  const changes = { "meta/status": "end", "meta/result": { title, civ, und, gained }, "meta/voteKey": null, "meta/guesser": null };
   Object.keys(roles).forEach(id => {
     if (!R.players?.[id]) return;
     changes[`players/${id}/role`] = roles[id];

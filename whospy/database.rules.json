@@ -32,6 +32,10 @@
             "name": {
               ".write": "auth != null && auth.uid === $uid && !root.child('rooms').child($code).child('kicked').child($uid).exists() && (data.exists() || root.child('rooms').child($code).child('meta/status').val() === 'lobby')",
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+            },
+            "ready": {
+              ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('players').child($uid).child('name').exists()",
+              ".validate": "newData.isBoolean()"
             }
           }
         },
@@ -48,7 +52,7 @@
           "$key": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta/voteKey').val() === $key && root.child('rooms').child($code).child('players').child($uid).child('alive').val() === true",
-              ".validate": "newData.isString()"
+              ".validate": "newData.isString() && newData.val() !== $uid"
             }
           }
         },
@@ -58,6 +62,18 @@
             "$uid": {
               ".write": "auth != null && !data.exists() && (auth.uid === $uid || root.child('rooms').child($code).child('meta/host').val() === auth.uid) && root.child('rooms').child($code).child('meta/voteKey').val() === $key && root.child('rooms').child($code).child('players').child($uid).child('alive').val() === true",
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            }
+          }
+        },
+        "chat": {
+          ".read": "auth != null",
+          "$key": {
+            "$msg": {
+              ".write": "auth != null && !data.exists() && newData.child('by').val() === auth.uid && root.child('rooms').child($code).child('meta/voteKey').val() === $key && root.child('rooms').child($code).child('players').child(auth.uid).child('alive').val() === true",
+              ".validate": "newData.hasChildren(['by', 'text'])",
+              "by": { ".validate": "newData.val() === auth.uid" },
+              "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },
+              "$other": { ".validate": false }
             }
           }
         },
