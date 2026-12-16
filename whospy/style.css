@@ -206,3 +206,5 @@ main{padding-bottom:14px}
 @media(min-width:900px){
 :is([data-screen="lobby"],[data-screen="play"],[data-screen="end"]) main::before,[data-screen="play"] main:has(.tiles)::before{top:60px;height:calc(100vh - 60px);background-image:linear-gradient(rgba(7,10,26,.3),rgba(7,10,26,.5)),url(bg-main-d.webp)}
 }
+/* members have no settings column, so their lobby is one centred card */
+@media(min-width:900px){main>.split.lobby.member{grid-template-columns:minmax(0,1fr);width:100%;max-width:480px}}

@@ -342,15 +342,15 @@ function lobby() {
   const status = !enough ? "Waiting for more players…" : waiting.length ? `Waiting for ${waiting.length} to get ready…` : isHost() ? "Everyone is ready!" : "Waiting for the leader to start";
   const on = cats.filter(c => !prefs.off.includes(c));
   const picked = on.length === cats.length ? "All" : on.length === 1 ? on[0] : on.length;
-  show(`${bar(`<button class="pill" data-a="copy" aria-label="Copy invite link">Room: ${code} ${copyIcon}</button><button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby"><div class="stack">
+  show(`${bar(`<button class="pill" data-a="copy" aria-label="Copy invite link">Room: ${code} ${copyIcon}</button><button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby${isHost() ? "" : " member"}"><div class="stack">
   <section class="panel share"><div id="qr"></div><div><b>Share this room</b><small>Let your friends join!</small><button class="ghost small" data-a="copy">${copyIcon} Copy Link</button><a class="wa" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Invite on WhatsApp</a></div></section>
   <section class="panel players"><div class="row between head"><b>${I.group} Players (${list.length})</b><small class="status${enough && !waiting.length ? " go" : ""}">● ${status}</small></div><div class="plist">${list.map((p, i) => `<div class="pl" style="--i:${i}">${face(p.name, 42)}<span>${esc(p.name)}${p.id === uid ? " <small>you</small>" : ""}${online(p) ? "" : " <small>offline</small>"}</span>${p.id === R.meta.host ? `<i class="crown">👑</i><i class="hosttag">Host</i>` : ""}<i class="ready${isReady(p) ? " yes" : ""}">${isReady(p) ? "✔ Ready" : "Not ready"}</i>${isHost() ? (p.id !== uid ? `<button class="x" data-a="kick" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : `<i class="x"></i>`) : ""}</div>`).join("")}</div>
   ${isHost() ? "" : `<button class="${mine ? "ghost" : "green"} wide" data-a="ready">${mine ? "✔ You're ready (tap to undo)" : "I'm ready"}</button>`}</section>
   <button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
-  <div class="stack">${isHost() ? `<section class="panel packs"><div class="row between"><b>Word Packs</b><small>Selected: ${esc(String(picked))}</small></div><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
+  ${isHost() ? `<div class="stack"><section class="panel packs"><div class="row between"><b>Word Packs</b><small>Selected: ${esc(String(picked))}</small></div><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
   <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section>
   <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<p class="m">${rf.civ} Civilian${rf.civ === 1 ? "" : "s"} with ${list.length} players${list.length < 3 ? " (need at least 3)" : ""}</p><button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
-  <button class="red wide" data-a="start" ${!enough || waiting.length ? "disabled" : ""}>${I.play} ${!enough ? "Need at least 3 players" : waiting.length ? "Waiting for Ready" : "Start Game"}</button><button class="ghost small" data-a="closeroom">Close room</button>` : ""}</div></div>`, {
+  <button class="red wide" data-a="start" ${!enough || waiting.length ? "disabled" : ""}>${I.play} ${!enough ? "Need at least 3 players" : waiting.length ? "Waiting for Ready" : "Start Game"}</button><button class="ghost small" data-a="closeroom">Close room</button></div>` : ""}</div>`, {
     copy: async () => { try { await navigator.clipboard.writeText(link); error = "Link copied."; } catch { error = link; } render(); },
     less: k => { const v = rolesFor(list.length)[k === "under" ? "under" : "white"]; if (v > (k === "under" && !rf.white ? 1 : 0)) { prefs[k] = v - 1; savePrefs(); } render(); },
     more: k => { const r = rolesFor(list.length), cap = k === "under" ? r.cu : r.cw, v = k === "under" ? r.under : r.white; if (v < cap) { prefs[k] = v + 1; savePrefs(); } render(); },
@@ -525,11 +525,13 @@ async function say() {
   try { await set(path(`chat/${R.meta.voteKey}/${Math.round(now())}_${uid}`), { by: uid, text }); }
   catch (x) { console.error(x); const box = document.getElementById("chat"); if (box) box.value = text; error = "Message not sent. The leader may need to publish the new database rules."; render(); }
 }
-// Enter sends: chat message, clue, or Mr. White's guess (same as tapping the button)
+// Enter sends: join details, chat message, clue, or Mr. White's guess (same as tapping the button)
 document.addEventListener("keydown", e => {
   if (e.key !== "Enter" || e.isComposing) return;
   if (e.target.id === "chat") return say();
-  const btn = { clue: "send", guess: "guess" }[e.target.id];
+  // no room code typed yet: Enter on the name moves to the code box
+  if (e.target.id === "name" && !val("code")) return document.getElementById("code")?.focus();
+  const btn = { name: "join", code: "join", clue: "send", guess: "guess" }[e.target.id];
   if (btn) { e.preventDefault(); app.querySelector(`[data-a="${btn}"]`)?.click(); }
 });
 
