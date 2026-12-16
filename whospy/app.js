@@ -17,7 +17,7 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 const points = { "Civilian": 2, "Undercover": 6, "Mr. White": 10 };
 // Most Undercovers / Mr. Whites allowed for a given number of players (leader included)
 const CAPS = { 3: [1, 0], 4: [1, 0], 5: [1, 1], 6: [1, 1], 7: [2, 1], 8: [2, 1], 9: [3, 1], 10: [3, 1], 11: [3, 2], 12: [3, 2], 13: [4, 2], 14: [4, 2], 15: [5, 2], 16: [5, 2] };
-const capsFor = n => n < 3 ? [0, 0] : CAPS[Math.min(n, 16)];
+const capsFor = n => CAPS[Math.min(Math.max(n, 3), 16)]; // under 3 players, show the 3-player limits
 // What will really be used: the leader's choice, limited by the caps (always at least one spy)
 function rolesFor(n) {
   const [cu, cw] = capsFor(n);
@@ -114,7 +114,7 @@ function home() {
   const invited = new URLSearchParams(location.search).get("room") || "";
   if (invited && view === "land") view = "join";
   const go = v => () => { view = v; render(); };
-  if (view === "how") return show(`${bar("")}<section class="panel"><h2>How to play</h2><ol>
+  if (view === "how") return show(`${bar(`<button class="ghost small" data-a="back">${I.home} Home</button>`)}<section class="panel"><h2>How to play</h2><ol>
     <li>Everyone gets a secret word. One player's word is a little different: they are the Undercover.</li>
     <li>Take turns typing a clue about your word. Don't give the word away.</li>
     <li>Vote for the player you suspect, or skip.</li>
@@ -124,8 +124,11 @@ function home() {
   if (view === "land") return show(`${bar(`<button class="ghost small" data-a="back">${I.home} Home</button>`)}<div class="duo"><div class="scene home"></div><div class="hero"><div class="space home"></div>
     <h1>Who<b>Spy</b></h1><p class="tag">Guess the Undercover!</p><p class="sub">A fun party game of clues,<br>bluffs and betrayal!</p>
     <button class="red wide" data-a="play">${I.play} Play Now</button>
-    <div class="features"><button data-a="play">${I.group}<span>Create<br>Room</span></button><button data-a="play">${I.invite}<span>Invite<br>Friends</span></button><button data-a="how">${I.mask}<span>Find the<br>Undercover</span></button></div>
-    <button class="ghost small" data-a="how">How to play</button></div></div>`, { play: go("join"), how: go("how"), back: go("land") }, "land");
+    <div class="features"><button data-a="create">${I.group}<span>Create<br>Room</span></button><button data-a="create">${I.invite}<span>Invite<br>Friends</span></button><button data-a="how">${I.mask}<span>Find the<br>Undercover</span></button></div>
+    <button class="ghost small" data-a="how">How to play</button></div></div>`, { play: go("join"), how: go("how"), back: go("land"), create: () => {
+      if (prefs.name) return busyWhile("create", "Creating…", create);
+      view = "join"; error = "Type your name, then tap Create New Lobby."; render();
+    } }, "land");
   show(`${bar(`<button class="ghost small" data-a="back">${I.home} Home</button>`)}<div class="duo"><div class="scene join-art"></div><div class="col"><div class="space join-gap"></div>
   <section class="panel join"><h2>Join Game</h2><label class="field">${I.user}<input id="name" maxlength="20" placeholder="Your Name" aria-label="Your name" autocomplete="nickname" value="${esc(prefs.name)}"></label>
   <label class="field">${I.door}<input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Room Code" aria-label="Lobby code" value="${esc(invited.toUpperCase())}"></label>
@@ -135,7 +138,7 @@ function home() {
 }
 // Show progress on the pressed button and block double taps. Any redraw restores the buttons.
 async function busyWhile(a, label, task) {
-  app.querySelectorAll('[data-a="join"], [data-a="create"]').forEach(b => { b.disabled = true; if (b.dataset.a === a) b.textContent = label; });
+  app.querySelectorAll('[data-a="join"], [data-a="create"]').forEach(b => { b.disabled = true; if (b.dataset.a === a) (b.querySelector("span") || b).textContent = label; });
   try { await task(); }
   catch (x) { code = null; throw x; } // so the join screen is drawn again with the error
 }
@@ -147,7 +150,8 @@ document.addEventListener("input", e => {
   el.setSelectionRange(at, at);
 });
 function takeName() {
-  const n = val("name").slice(0, 20);
+  // the home page has no name box, so use the saved name there
+  const n = (document.getElementById("name") ? val("name") : prefs.name).slice(0, 20);
   if (!n) { error = "Type your name first."; render(); return null; }
   prefs.name = n; savePrefs(); return n;
 }
@@ -340,6 +344,7 @@ function lobby() {
   const waiting = notReady(), mine = R.players?.[uid]?.ready === true;
   const enough = list.filter(online).length >= 3;
   const status = !enough ? "Waiting for more players…" : waiting.length ? `Waiting for ${waiting.length} to get ready…` : isHost() ? "Everyone is ready!" : "Waiting for the leader to start";
+  if (cats.every(c => prefs.off.includes(c))) { prefs.off = []; savePrefs(); } // never leave a room with no words
   const on = cats.filter(c => !prefs.off.includes(c));
   const picked = on.length === cats.length ? "All" : on.length === 1 ? on[0] : on.length;
   show(`${bar(`<button class="pill" data-a="copy" aria-label="Copy invite link">Room: ${code} ${copyIcon}</button><button class="red small" data-a="leave">Leave</button>`)}<div class="split lobby${isHost() ? "" : " member"}"><div class="stack">
@@ -348,14 +353,23 @@ function lobby() {
   ${isHost() ? "" : `<button class="${mine ? "ghost" : "green"} wide" data-a="ready">${mine ? "✔ You're ready (tap to undo)" : "I'm ready"}</button>`}</section>
   <button class="ghost small" data-a="alerts" aria-pressed="${prefs.alerts !== false}">🔔 Turn alerts: ${prefs.alerts !== false ? "on" : "off"}</button></div>
   ${isHost() ? `<div class="stack"><section class="panel packs"><div class="row between"><b>Word Packs</b><small>Selected: ${esc(String(picked))}</small></div><div class="grid">${cats.map(c => `<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${!prefs.off.includes(c)}">${c}</button>`).join("")}</div>
-  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button></section>
-  <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<p class="m">${rf.civ} Civilian${rf.civ === 1 ? "" : "s"} with ${list.length} players${list.length < 3 ? " (need at least 3)" : ""}</p><button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
+  <b>Add your own pair</b><input id="w1" maxlength="30" placeholder="First word" aria-label="First word"><input id="w2" maxlength="30" placeholder="Similar word" aria-label="Similar word"><button class="ghost" data-a="own">Save pair (${prefs.custom.length} saved)</button>${prefs.custom.length ? `<ul class="pairs">${prefs.custom.map((p, i) => { const w = esc(p.replace("|", " / ")); return `<li><span>${w}</span><button class="x" data-a="drop" data-v="${i}" aria-label="Delete ${w}">✕</button></li>`; }).join("")}</ul>` : ""}</section>
+  <section class="panel">${step("Undercover", "under")}${step("Mr. White", "white")}<p class="m">${list.length < 3 ? `${list.length} player${list.length === 1 ? "" : "s"} so far (need at least 3)` : `${rf.civ} Civilian${rf.civ === 1 ? "" : "s"} with ${list.length} players`}</p><button class="ghost" data-a="timers" aria-pressed="${prefs.timers !== false}">Timers: ${prefs.timers !== false ? "on" : "off"}</button></section>
   <button class="red wide" data-a="start" ${!enough || waiting.length ? "disabled" : ""}>${I.play} ${!enough ? "Need at least 3 players" : waiting.length ? "Waiting for Ready" : "Start Game"}</button><button class="ghost small" data-a="closeroom">Close room</button></div>` : ""}</div>`, {
     copy: async () => { try { await navigator.clipboard.writeText(link); error = "Link copied."; } catch { error = link; } render(); },
     less: k => { const v = rolesFor(list.length)[k === "under" ? "under" : "white"]; if (v > (k === "under" && !rf.white ? 1 : 0)) { prefs[k] = v - 1; savePrefs(); } render(); },
     more: k => { const r = rolesFor(list.length), cap = k === "under" ? r.cu : r.cw, v = k === "under" ? r.under : r.white; if (v < cap) { prefs[k] = v + 1; savePrefs(); } render(); },
     timers: () => { prefs.timers = prefs.timers === false; savePrefs(); render(); },
-    cat: c => { prefs.off = prefs.off.includes(c) ? prefs.off.filter(x => x !== c) : prefs.off.concat(c); savePrefs(); render(); },
+    cat: c => {
+      if (on.length === 1 && on[0] === c) error = "Keep at least one word pack on.";
+      else { prefs.off = prefs.off.includes(c) ? prefs.off.filter(x => x !== c) : prefs.off.concat(c); savePrefs(); }
+      render();
+    },
+    drop: i => {
+      prefs.custom.splice(Number(i), 1);
+      if (!prefs.custom.length) prefs.off = prefs.off.filter(x => x !== "My words");
+      savePrefs(); render();
+    },
     own: () => {
       const a = val("w1").replace(/[|,]/g, ""), b = val("w2").replace(/[|,]/g, "");
       if (!a || !b || a.toLowerCase() === b.toLowerCase()) error = "Type two different words.";

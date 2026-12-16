@@ -52,7 +52,7 @@ input{width:100%;min-width:0;background:rgba(8,10,40,.6);border-color:var(--line
 .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:5}.confetti i{position:absolute;top:-20px;width:10px;height:16px;border-radius:3px;opacity:0;animation:fall 2.8s ease-in forwards}
 .enter>*:not(.confetti){animation:rise .45s both}.enter .tile,.enter .pl{animation:pop .4s both;animation-delay:calc(var(--i,0)*70ms + .15s)}
 @media(min-width:800px){main{max-width:900px}main>:not(.split):not(.bar){width:100%;max-width:560px;align-self:center}.split{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:32px}.split.lobby{grid-template-columns:300px 1fr;align-items:start}.art{max-height:420px}.tiles{grid-template-columns:repeat(5,1fr)}}
-@keyframes rise{from{opacity:0;transform:translateY(18px)}}
+@keyframes rise{from{transform:translateY(18px)}}
 @keyframes pop{from{opacity:0;transform:scale(.5)}60%{transform:scale(1.07)}}
 @keyframes wobble{25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}}
 @keyframes bob{50%{transform:translateY(-10px)}}
@@ -114,7 +114,7 @@ button.x,i.x{width:30px;min-height:30px;padding:0;background:none;color:var(--mu
 .win{font:800 1.3rem var(--disp)}
 .who .ic{width:40px;height:40px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair button{padding:10px 6px;font-size:.9rem}
-.hot:empty{display:none}.hot{position:fixed;left:16px;right:16px;bottom:16px;z-index:20;max-width:448px;margin:auto;padding:12px;background:#2a0f1d;border:1px solid #ff8a9b;border-radius:12px}
+.hot:empty{display:none}.hot{position:fixed;left:16px;right:16px;top:8px;pointer-events:none;z-index:20;max-width:448px;margin:auto;padding:12px;background:#2a0f1d;border:1px solid #ff8a9b;border-radius:12px}
 @media(min-width:800px){.tiles{grid-template-columns:repeat(4,1fr)}.split.lobby{grid-template-columns:1fr 1fr}.city{display:none}}
 #chatlog{max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
 #chatlog p{margin:0;padding:7px 11px;border-radius:12px;background:#0a1027;align-self:flex-start;max-width:90%;overflow-wrap:anywhere;text-align:left}
@@ -208,3 +208,7 @@ main{padding-bottom:14px}
 }
 /* members have no settings column, so their lobby is one centred card */
 @media(min-width:900px){main>.split.lobby.member{grid-template-columns:minmax(0,1fr);width:100%;max-width:480px}}
+.pairs{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:180px;overflow-y:auto}
+.pairs li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:10px}
+.pairs span{min-width:0;overflow-wrap:anywhere}
+.hero .tag,.hero .sub{text-shadow:0 1px 3px #000,0 0 12px #000}
